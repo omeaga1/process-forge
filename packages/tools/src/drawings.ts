@@ -194,10 +194,12 @@ export async function forkUnitOp(args: Json, host: ToolHost): Promise<Json> {
   const kept = base.drawing ?? (node.config as { contract?: UnitOpContract }).contract?.drawing;
   const drawn = kept
     ? { ...kept, origin: { ...(kept.origin ?? {}), forkedFrom: source } }
-    : {
-        ...drawUnitOp({ contract: { ...base, name }, ...(KIND_KIT[node.kind] ? { kit: KIND_KIT[node.kind]! } : {}) }).drawing,
-        origin: { kit: KIND_KIT[node.kind] ?? 'machine', forkedFrom: source }
-      };
+    : (() => {
+        // Keep the kit and variant the drawing was actually made with: a unit whose kind has no
+        // kit of its own is routed by its name ("Juice Preheater" is a heat exchanger), not drawn as a machine.
+        const d = drawUnitOp({ contract: { ...base, name }, ...(KIND_KIT[node.kind] ? { kit: KIND_KIT[node.kind]! } : {}) }).drawing;
+        return { ...d, origin: { ...(d.origin ?? {}), forkedFrom: source } };
+      })();
   const contract: UnitOpContract = {
     ...base,
     id: `${base.id}-fork-${suffix}`.slice(0, 80),
