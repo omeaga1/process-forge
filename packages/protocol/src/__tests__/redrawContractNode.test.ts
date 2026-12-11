@@ -37,6 +37,14 @@ describe('redrawContractNode', () => {
     assert.deepEqual(linked, portIds);
   });
 
+  it("reads the engineer's words for the kit's settings: a column with 12 trays has more trays than one with 5", () => {
+    const trays = (d: { shapes: { type: string; tone?: string }[] }) => d.shapes.filter((s) => s.type === 'line' && s.tone === 'outline').length;
+    const twelve = redrawContractNode(node(), { kit: 'column', describe: 'column with 12 trays' })!;
+    const five = redrawContractNode(node(), { kit: 'column', describe: 'column with 5 trays' })!;
+    assert.equal(twelve.drawing.origin?.kit, 'column');
+    assert.ok(trays(twelve.drawing) > trays(five.drawing));
+  });
+
   it('draws the same look for the same variant', () => {
     const a = redrawContractNode(node(), { kit: 'pump', variant: 1 })!;
     const b = redrawContractNode(node(), { kit: 'pump', variant: 1 })!;

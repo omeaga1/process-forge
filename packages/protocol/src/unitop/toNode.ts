@@ -80,6 +80,11 @@ export interface RedrawOptions {
   kit?: DrawingKit;
   /** A different look of the same kit. Defaults to the unit's own stable variant. */
   variant?: number;
+  /**
+   * What the engineer asked for in words ("jacketed tank with an agitator"):
+   * read with the contract's own description for the kit's settings.
+   */
+  describe?: string;
 }
 
 export interface RedrawResult {
@@ -104,7 +109,8 @@ export function redrawContractNode(node: ProcessNode, options: RedrawOptions = {
   const r = drawUnitOp({
     contract: { ...contract, ports: contract.ports as KitPort[] },
     ...(options.kit ? { kit: options.kit } : {}),
-    ...(options.variant !== undefined ? { variant: Math.max(0, Math.floor(options.variant)) % 1_000_000 } : {})
+    ...(options.variant !== undefined ? { variant: Math.max(0, Math.floor(options.variant)) % 1_000_000 } : {}),
+    ...(options.describe?.trim() ? { description: `${contract.description ?? ''} ${options.describe.trim()}`.trim() } : {})
   });
   const drawing = r.drawing;
   return {
