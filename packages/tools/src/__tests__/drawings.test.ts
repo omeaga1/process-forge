@@ -98,6 +98,22 @@ describe('fork_unit_op', () => {
     assert.match(r.forkedFrom, /on the flowsheet/);
     assert.ok(r.contract.drawing.shapes.length > 0);
   });
+
+  it('records the kit and variant a new drawing was made with, not "machine"', async () => {
+    // A designed unit with no drawing of its own, whose kind has no kit: it is drawn by its name.
+    const graph = structuredClone(JUICE_CONCENTRATION_LINE) as ProcessGraph;
+    const e101 = graph.nodes.find((n) => n.id === 'juice-e-101')!;
+    delete (e101.config as { contract: UnitOpContract }).contract.drawing;
+    delete e101.dressing;
+    const r = (await tool('fork_unit_op').run({ from: 'E-101' }, host(graph))) as any;
+    assert.equal(r.success, true, r.error);
+    assert.equal(r.contract.drawing.origin.kit, 'heat-exchanger');
+    assert.equal(typeof r.contract.drawing.origin.variant, 'number');
+    assert.match(r.contract.drawing.origin.forkedFrom, /on the flowsheet/);
+
+    const s = (await tool('fork_unit_op').run({ from: 'rotary-filler' }, host(JUICE_CONCENTRATION_LINE))) as any;
+    assert.equal(typeof s.contract.drawing.origin.variant, 'number');
+  });
 });
 
 describe('design_unit_op', () => {
