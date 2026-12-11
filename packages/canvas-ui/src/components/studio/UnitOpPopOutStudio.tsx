@@ -42,6 +42,8 @@ interface UnitOpPopOutStudioProps {
     nodeId: string,
     shape: { dressing: UnitOpDressing; inputs: ProcessNode['inputs']; outputs: ProcessNode['outputs'] }
   ) => void;
+  /** Redraws a designed unit: the drawing on its contract and the dressing from it, as one change. */
+  onRedraw?: (nodeId: string, config: ProcessNode['config'], dressing: UnitOpDressing) => void;
   /** Ports of this node that have a pipe on them. */
   connectedPortIds?: ReadonlySet<string>;
   onPublishToForgeHub: (node: ProcessNode) => void;
@@ -78,6 +80,7 @@ export const UnitOpPopOutStudio: React.FC<UnitOpPopOutStudioProps> = ({
   onUpdateConfig,
   onUpdateDressing,
   onUpdateShape,
+  onRedraw,
   connectedPortIds,
   onPublishToForgeHub,
   upstreamContext = 'Nothing feeds this unit: it is a source.',
@@ -686,6 +689,7 @@ export const UnitOpPopOutStudio: React.FC<UnitOpPopOutStudioProps> = ({
             node={node}
             onUpdateDressing={(updatedDressing) => onUpdateDressing?.(node.id, updatedDressing)}
             onUpdateShape={onUpdateShape ? (shape) => onUpdateShape(node.id, shape) : undefined}
+            onRedraw={onRedraw ? (config, dressing) => onRedraw(node.id, config, dressing) : undefined}
             connectedPortIds={connectedPortIds}
           />
         </div>

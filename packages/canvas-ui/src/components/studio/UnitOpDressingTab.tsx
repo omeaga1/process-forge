@@ -6,12 +6,23 @@ import {
   type InternalsDressing,
   type TemplateFamily,
   type TemplateRouting,
+  type DrawingKit,
+  type UnitOpContract,
+  DRAWING_KITS,
+  DRAWING_KIT_SUMMARY,
+  anotherLook,
+  contractDressing,
+  redrawContractNode,
+  routeDrawingKit,
   synthesizeEquipmentDrawing
 } from '@process-forge/protocol';
 import { TemplateChoice } from './TemplateChoice.js';
 import { NozzlePlacementEditor } from '../../nozzles/NozzlePlacementEditor.js';
 import type { NodeShape } from '../../nozzles/nozzleLayout.js';
-import { Sliders, PenTool, RotateCcw } from 'lucide-react';
+import { Sliders, PenTool, RotateCcw, Shuffle } from 'lucide-react';
+
+/** A kit's name for the picker: "heat-exchanger" reads "Heat exchanger". */
+const kitLabel = (k: DrawingKit) => k.charAt(0).toUpperCase() + k.slice(1).replace(/-/g, ' ');
 
 interface UnitOpDressingTabProps {
   node: ProcessNode;
@@ -19,9 +30,14 @@ interface UnitOpDressingTabProps {
   /** Dressing and ports together: an inlet/outlet nozzle may add a port. */
   onUpdateShape?: (shape: NodeShape) => void;
   connectedPortIds?: ReadonlySet<string>;
+  /**
+   * Redraw a designed unit with a kit: the drawing on its contract and the
+   * dressing from it, as one change. Without it, the kit controls are hidden.
+   */
+  onRedraw?: (config: ProcessNode['config'], dressing: UnitOpDressing) => void;
 }
 
-export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUpdateDressing, onUpdateShape, connectedPortIds }) => {
+export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUpdateDressing, onUpdateShape, connectedPortIds, onRedraw }) => {
   const { palette } = useTheme();
   const OsakaJadePalette = palette;
   const defaultInternals = {
@@ -64,6 +80,39 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
     }
   }, [node.id, node.dressing]);
 
+  const contract = (node.config as { contract?: UnitOpContract }).contract;
+  const canRedraw = Boolean(onRedraw && contract && contract.ports?.length);
+  const drawnKit = (contract?.drawing?.origin?.kit as DrawingKit | undefined) ?? undefined;
+  const currentKit: DrawingKit = drawnKit && (DRAWING_KITS as readonly string[]).includes(drawnKit)
+    ? drawnKit
+    : routeDrawingKit({ name: contract?.name ?? node.name, description: contract?.description ?? '', ...(contract?.archetype ? { archetype: contract.archetype } : {}) }).kit;
+  const [lookNote, setLookNote] = useState<string | null>(null);
+  useEffect(() => setLookNote(null), [node.id]);
+
+  const applyRedraw = (r: ReturnType<typeof redrawContractNode>) => {
+    if (!r || !onRedraw) return;
+    // Keep the engineer's own drawing notes; the shapes and nozzles come from the kit.
+    const next: UnitOpDressing = { ...r.dressing, ...(dressing.colorAccent ? { colorAccent: dressing.colorAccent } : {}), ...(dressing.notes ? { notes: dressing.notes } : {}) };
+    setDressing(next);
+    setLastForge(null);
+    onRedraw(r.config, next);
+  };
+
+  const handlePickKit = (kit: DrawingKit) => {
+    setLookNote(null);
+    applyRedraw(redrawContractNode(node, { kit }));
+  };
+
+  const handleAnotherLook = () => {
+    const r = anotherLook(node, { kit: currentKit });
+    if (!r) {
+      setLookNote(`The ${kitLabel(currentKit).toLowerCase()} kit has no other look for this unit. Try another kit.`);
+      return;
+    }
+    setLookNote(null);
+    applyRedraw(r);
+  };
+
   const drawsInternals = !dressing.customSvgShell && node.kind === 'BATCH_REACTOR' && !(node.config as { contract?: { drawing?: unknown } }).contract?.drawing;
 
   const handleForgeDrawing = (promptToUse?: string, family?: TemplateFamily) => {
@@ -103,6 +152,15 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
   };
 
   const handleResetToStandard = () => {
+    // A designed unit goes back to the drawing on its contract, not to a blank vessel.
+    const own = contractDressing(node);
+    if (own) {
+      const updated: UnitOpDressing = { ...own, ...(dressing.colorAccent ? { colorAccent: dressing.colorAccent } : {}), ...(dressing.notes ? { notes: dressing.notes } : {}) };
+      setDressing(updated);
+      setLastForge(null);
+      onUpdateDressing(updated);
+      return;
+    }
     const updated: UnitOpDressing = {
       ...dressing,
       customSvgShell: undefined,
@@ -152,7 +210,7 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
             </span>
           </div>
 
-          {dressing.customSvgShell && (
+          {dressing.customSvgShell && (!contract?.drawing || dressing.customSvgShell !== contractDressing(node)?.customSvgShell) && (
             <button
               onClick={handleResetToStandard}
               style={{
@@ -169,13 +227,62 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
                 cursor: 'pointer',
                 transition: 'all 0.15s ease'
               }}
-              title="Reset CAD geometry to standard dynamic animated shell"
+              title={contract?.drawing ? "Go back to the drawing on this unit's contract" : 'Go back to the standard drawing for this kind of unit'}
             >
               <RotateCcw size={11} />
               <span>Reset drawing</span>
             </button>
           )}
         </div>
+
+        {canRedraw && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <label htmlFor="pf-drawing-kit" style={{ fontSize: 12, color: OsakaJadePalette.text.muted, whiteSpace: 'nowrap' }}>
+                Equipment
+              </label>
+              <select
+                id="pf-drawing-kit"
+                className="pf-select"
+                aria-label="Draw this unit as"
+                value={currentKit}
+                title={DRAWING_KIT_SUMMARY[currentKit]}
+                onChange={(e) => handlePickKit(e.target.value as DrawingKit)}
+              >
+                {DRAWING_KITS.map((k) => (
+                  <option key={k} value={k} title={DRAWING_KIT_SUMMARY[k]}>
+                    {kitLabel(k)}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={handleAnotherLook}
+                title="Draw the same equipment with different free choices: panels, lamp, proportions"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '7px 12px',
+                  backgroundColor: OsakaJadePalette.background.surface,
+                  border: `1px solid ${OsakaJadePalette.border.strong}`,
+                  borderRadius: '6px',
+                  color: OsakaJadePalette.text.primary,
+                  fontWeight: 600,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <Shuffle size={13} />
+                <span>Another look</span>
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: 12, color: OsakaJadePalette.text.muted, lineHeight: 1.45 }}>
+              {lookNote ??
+                `Drawn from this unit's contract, with a nozzle on every port and its moving parts. The drawing is saved on the contract, so it is what you publish. ${DRAWING_KIT_SUMMARY[currentKit]}`}
+            </p>
+          </div>
+        )}
 
         {/* CAD Preset Selection & Synthesis Controls */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
