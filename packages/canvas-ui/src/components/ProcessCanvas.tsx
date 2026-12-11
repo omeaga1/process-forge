@@ -1226,6 +1226,14 @@ export const ProcessCanvas: React.FC<ProcessCanvasProps> = ({
     }));
   };
 
+  /** A redrawn unit: its contract's drawing and the dressing drawn from it, as one change (one undo). */
+  const handleRedrawNode = (nodeId: string, config: ProcessNode['config'], dressing: ProcessNode['dressing']) => {
+    updateGraph((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, config, dressing } : n))
+    }));
+  };
+
   const handleUpdateNodeDressing = (nodeId: string, updatedDressing: any) => {
     updateGraph((prev) => {
       const nextGraph = {
@@ -1699,6 +1707,7 @@ export const ProcessCanvas: React.FC<ProcessCanvasProps> = ({
         onUpdateConfig={handleUpdateNodeConfig}
         onUpdateDressing={handleUpdateNodeDressing}
         onUpdateShape={handleUpdateNodeShape}
+        onRedraw={handleRedrawNode}
         connectedPortIds={
           popOutNode
             ? new Set(
