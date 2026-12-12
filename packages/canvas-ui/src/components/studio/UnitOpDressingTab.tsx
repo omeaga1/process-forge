@@ -115,9 +115,28 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
 
   const drawsInternals = !dressing.customSvgShell && node.kind === 'BATCH_REACTOR' && !(node.config as { contract?: { drawing?: unknown } }).contract?.drawing;
 
+  /**
+   * A designed unit's drawing lives on its contract, so words draw it with the
+   * kit they name: the canvas, a saved unit and a Library listing then show the
+   * same drawing. The older SVG templates only change the canvas picture.
+   */
+  const handleDescribeDesigned = (text: string) => {
+    const routed = routeDrawingKit({ description: text });
+    if (routed.source !== 'description') {
+      setLookNote(`No drawing kit matches "${text.trim()}". Pick the closest under Equipment, then reshape it.`);
+      return;
+    }
+    applyRedraw(redrawContractNode(node, { kit: routed.kit, describe: text }));
+    setLookNote(`Drawn as a ${kitLabel(routed.kit).toLowerCase()} from your words, on this unit's contract.`);
+  };
+
   const handleForgeDrawing = (promptToUse?: string, family?: TemplateFamily) => {
     const text = promptToUse || aiPrompt;
     if (!text.trim()) return;
+    if (canRedraw) {
+      handleDescribeDesigned(text);
+      return;
+    }
     // A template match is instant and involves no model.
     {
       const context = { kind: node.kind, machineName: node.name };
@@ -154,6 +173,12 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
   const handleResetToStandard = () => {
     // A designed unit goes back to the drawing on its contract, not to a blank vessel.
     const own = contractDressing(node);
+    if (!own && canRedraw) {
+      // No drawing on the contract yet (a hand-drawn outline): draw it with its kit.
+      setLookNote(null);
+      applyRedraw(redrawContractNode(node, { kit: currentKit }));
+      return;
+    }
     if (own) {
       const updated: UnitOpDressing = { ...own, ...(dressing.colorAccent ? { colorAccent: dressing.colorAccent } : {}), ...(dressing.notes ? { notes: dressing.notes } : {}) };
       setDressing(updated);
@@ -227,7 +252,7 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
                 cursor: 'pointer',
                 transition: 'all 0.15s ease'
               }}
-              title={contract?.drawing ? "Go back to the drawing on this unit's contract" : 'Go back to the standard drawing for this kind of unit'}
+              title={contract?.drawing ? "Go back to the drawing on this unit's contract" : canRedraw ? `Draw this unit with the ${kitLabel(currentKit).toLowerCase()} kit` : 'Go back to the standard drawing for this kind of unit'}
             >
               <RotateCcw size={11} />
               <span>Reset drawing</span>
@@ -287,7 +312,8 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
         {/* CAD Preset Selection & Synthesis Controls */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            {/* Clean Dropdown for Presets */}
+            {/* Clean Dropdown for Presets: a palette unit's picture only (a designed unit uses Equipment above). */}
+            {!canRedraw && (
             <select
               className="pf-select"
               aria-label="Start the drawing from a template"
@@ -307,6 +333,7 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
               <option value="Horizontal shell and tube heat exchanger with baffles">Shell & Tube Exchanger</option>
               <option value="Twin-fluid spray atomizer with conical droplet dispersion">Spray Atomizer</option>
             </select>
+            )}
 
             {/* Prompt Input */}
             <input
@@ -316,7 +343,7 @@ export const UnitOpDressingTab: React.FC<UnitOpDressingTabProps> = ({ node, onUp
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleForgeDrawing();
               }}
-              placeholder="Or describe it: 'column with 12 trays'"
+              placeholder={canRedraw ? "Or describe it: 'jacketed tank with an agitator'" : "Or describe it: 'column with 12 trays'"}
               style={{
                 flex: 1,
                 backgroundColor: OsakaJadePalette.background.surface,

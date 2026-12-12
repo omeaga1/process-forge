@@ -44,6 +44,8 @@ describe('Choosing a kit', () => {
     assert.equal(routeDrawingKit({ name: 'Beverage Buffer Tank T-101' }).kit, 'tank');
     assert.equal(routeDrawingKit({ name: 'Inline Static Blender M-101' }).kit, 'inline-mixer');
     assert.equal(routeDrawingKit({ name: 'Carbonator C-101' }).kit, 'carbonator');
+    assert.equal(routeDrawingKit({ name: 'Ethanol Stripping Column T-201' }).kit, 'column');
+    assert.equal(routeDrawingKit({ name: 'Debutanizer' }).kit, 'column');
   });
 
   it('falls back to the description, then the archetype, then a generic machine', () => {
@@ -56,7 +58,7 @@ describe('Choosing a kit', () => {
 describe('Every kit', () => {
   for (const kit of DRAWING_KITS) {
     it(`${kit} draws a clean drawing with a nozzle on every port`, () => {
-      const ports = kit === 'tank' || kit === 'carbonator' || kit === 'pump' || kit === 'inline-mixer' || kit === 'heat-exchanger' ? liquid : items;
+      const ports = kit === 'tank' || kit === 'carbonator' || kit === 'pump' || kit === 'inline-mixer' || kit === 'heat-exchanger' || kit === 'column' ? liquid : items;
       const { drawing } = drawUnitOp({ ports, name: 'Unit', kit });
       const check = checkUnitOpDrawing(drawing, ports);
       assert.deepEqual(check.errors, []);
@@ -67,6 +69,23 @@ describe('Every kit', () => {
       assert.deepEqual(drawingQuality(drawing, { moves: true }).warnings, []);
     });
   }
+});
+
+describe('The column kit', () => {
+  it('draws a distillation column with its trays and puts feed, distillate and bottoms where a column has them', () => {
+    const ports = [port('feed', 'INLET', 'CONTINUOUS_FLUID'), port('distillate', 'OUTLET', 'CONTINUOUS_FLUID'), port('bottoms', 'OUTLET', 'CONTINUOUS_FLUID')];
+    const contract = { id: 'c', name: 'Distillation column', description: '', ports, parameters: [{ name: 'trayCount', label: 'Trays', unit: '-', value: 10 }] } as unknown as UnitOpContract;
+    const { drawing, routing } = drawUnitOp({ contract });
+    assert.equal(routing.kit, 'column');
+    assert.deepEqual(checkUnitOpDrawing(drawing, ports).errors, []);
+    const side = (id: string) => drawing.nozzles.find((n) => n.portId === id)!;
+    assert.equal(side('feed').side, 'left');
+    assert.ok(side('distillate').y < side('feed').y && side('feed').y < side('bottoms').y, 'distillate above feed above bottoms');
+    assert.equal(side('bottoms').side, 'bottom');
+    const trays = (d: UnitOpDrawing) => d.shapes.filter((s) => s.type === 'line' && s.tone === 'outline').length;
+    const fewer = drawUnitOp({ contract: { ...contract, parameters: [{ name: 'trayCount', label: 'Trays', unit: '-', value: 5 }] } as unknown as UnitOpContract }).drawing;
+    assert.ok(trays(drawing) > trays(fewer), 'more trays on the contract, more trays drawn');
+  });
 });
 
 describe('A drawing made from a contract', () => {

@@ -27,6 +27,7 @@ export const DRAWING_KITS = [
   'pump',
   'inline-mixer',
   'heat-exchanger',
+  'column',
   'machine'
 ] as const;
 export type DrawingKit = (typeof DRAWING_KITS)[number];
@@ -43,6 +44,7 @@ export const DRAWING_KIT_SUMMARY: Record<DrawingKit, string> = {
   pump: 'Centrifugal pump: volute and impeller, coupling guard, motor with cooling fins, baseplate.',
   'inline-mixer': 'Inline mixer or blender: flanged spool with helical static elements, injection quill, flow arrows.',
   'heat-exchanger': 'Plate heat exchanger: frame, plate pack, tie bars, four corner ports.',
+  column: 'Tray column (distillation, stripping, absorption tower): tall shell with dished heads, trays and downcomers, vapour rising, sump level, skirt, ladder and platforms.',
   machine: 'A generic machine: cabinet with a process window, conveyor through it, HMI and lamp tower.'
 };
 
@@ -58,6 +60,7 @@ const KIT_WORDS: [DrawingKit, RegExp][] = [
   ['rotary-machine', /\b(filler|filling|capper|capping|rinser|rinsing|seamer|monobloc\w*|rotary|turret|corker|crowner)\b/g],
   ['pump', /\b(pump\w*|booster)\b/g],
   ['inline-mixer', /\b(static mixer|inline mixer|in-line mixer|blender|blending|proportioner|mixer|injector|eductor|dosing)\b/g],
+  ['column', /\b(column|tower|fractionat\w*|distill\w*|rectif\w*|debutani[sz]er|depropani[sz]er|deethani[sz]er|splitter|scrubbing tower)\b/g],
   ['heat-exchanger', /\b(heat exchanger|exchanger|chiller|cooler|heater|pasteu?ri[sz]er|plate pack|regenerat\w*)\b/g],
   ['tank', /\b(tank|vessel|silo|reservoir|hopper|bin|receiver|surge|buffer|drum|reactor|kettle)\b/g]
 ];
@@ -74,6 +77,7 @@ const ARCHETYPE_KIT: Record<string, DrawingKit> = {
   heater: 'heat-exchanger',
   mixer: 'inline-mixer',
   'agitated-mixer': 'tank',
+  'distillation-column': 'column',
   reactor: 'tank'
 };
 
@@ -284,6 +288,8 @@ export interface KitSettings {
   layers: number;
   /** Elements in a static mixer, plates in an exchanger. */
   elements: number;
+  /** Trays (or stages) in a column. */
+  trays: number;
   /** What the line carries. */
   item: DrawingItem;
   /** What it makes, when that differs (a case packer makes cases). */
@@ -779,6 +785,75 @@ const heatExchanger: Kit = (pen, s, rand) => {
   return { W, H, anchors, wall: { left: 20, right: 180, top: 30, bottom: 122 } };
 };
 
+const column: Kit = (pen, s, rand) => {
+  const W = 150;
+  const H = 250;
+  const w = 42 + Math.round(rand() * 10);
+  const x0 = (W - w) / 2;
+  const x1 = x0 + w;
+  const top = 26;
+  const bottom = 196;
+  const head = 12;
+  // Shell with dished heads, as one outline.
+  pen.path(`M${x0} ${top + head} Q${x0} ${top} ${W / 2} ${top} Q${x1} ${top} ${x1} ${top + head} L${x1} ${bottom} Q${x1} ${bottom + head} ${W / 2} ${bottom + head} Q${x0} ${bottom + head} ${x0} ${bottom} Z`, { weight: 'bold' });
+  // Sump: the liquid held below the bottom tray, rising and falling with the run.
+  const sump = bottom - 26;
+  pen.rect(x0 + 3, sump, w - 6, bottom - sump + 6, { layer: 'fill', level: true, rx: 2 });
+  // Trays with downcomers on alternate sides, and the liquid running down them.
+  const n = Math.max(4, Math.min(12, Math.round(s.trays)));
+  const span = sump - 8 - (top + head + 18);
+  for (let k = 0; k < n; k++) {
+    const y = top + head + 18 + ((k + 0.5) * span) / n;
+    const left = k % 2 === 0;
+    const dc = Math.round(w * 0.22);
+    pen.line(left ? x0 + dc : x0, y, left ? x1 : x1 - dc, y, { weight: 'normal', tone: 'outline' });
+    for (let h = 1; h < 4; h++) pen.circle((left ? x0 + dc : x0) + (h * (w - dc)) / 4, y - 2, 1, { layer: 'detail', tone: 'glow' });
+    const wx = left ? x0 + dc : x1 - dc;
+    pen.line(wx, y - 4, wx, y + span / n - 4, { weight: 'thin', layer: 'detail' });
+    pen.line(wx + (left ? -3 : 3), y - 2, wx + (left ? -3 : 3), y + span / n - 6, { tone: 'glow', dashed: true, weight: 'hair', layer: 'detail', part: 'downflow' });
+  }
+  pen.part({ id: 'downflow', motion: 'travel', periodS: 1.8, dy: 6 });
+  // Vapour rising through the trays.
+  const rnd = rng(Math.floor(rand() * 1e6));
+  for (let k = 0; k < 9; k++) {
+    const bx = x0 + 10 + rnd() * (w - 20);
+    const by = top + head + 24 + rnd() * (span - 10);
+    pen.circle(bx, by, 1.2 + rnd() * 1.6, { tone: 'light', opacity: 0.7, part: `vapour-${k % 3}`, layer: 'detail' });
+  }
+  for (let k = 0; k < 3; k++) pen.part({ id: `vapour-${k}`, motion: 'travel', periodS: 2.2, dy: -18, delayS: k * 0.7 });
+  // Reflux distributor under the top head.
+  pen.line(x0 + 8, top + head + 8, x1 - 8, top + head + 8, { tone: 'metal', weight: 'thin' });
+  for (let k = 0; k < 4; k++) pen.line(x0 + 12 + (k * (w - 24)) / 3, top + head + 9, x0 + 12 + (k * (w - 24)) / 3, top + head + 13, { tone: 'glow', dashed: true, weight: 'hair', part: 'reflux' });
+  pen.part({ id: 'reflux', motion: 'pulse', periodS: 1.2 });
+  // Body flanges, nameplate, skirt with its access opening.
+  for (const y of [top + head + 4 + span * 0.36, top + head + 4 + span * 0.7]) pen.rect(x0 - 3, y, w + 6, 3, { tone: 'metal', weight: 'thin' });
+  pen.rect(x1 - 18, bottom - 52, 12, 8, { tone: 'light', opacity: 0.7, weight: 'hair' });
+  pen.poly([[x0 + 4, bottom + head - 2], [x1 - 4, bottom + head - 2], [x1 + 2, 240], [x0 - 2, 240]], { tone: 'metal', weight: 'normal', opacity: 0.6 });
+  pen.rect(W / 2 - 7, 222, 14, 14, { tone: 'metal', rx: 7, weight: 'thin' });
+  pen.rect(x0 - 10, 240, w + 20, 4, { tone: 'metal' });
+  // Ladder and platforms up one side, and the overhead vapour line.
+  const lx = rand() < 0.5 ? x0 - 16 : x1 + 8;
+  pen.line(lx, top + 10, lx, 236, { weight: 'thin', layer: 'detail' });
+  pen.line(lx + 8, top + 10, lx + 8, 236, { weight: 'thin', layer: 'detail' });
+  for (let y = top + 16; y < 234; y += 10) pen.line(lx, y, lx + 8, y, { weight: 'hair', layer: 'detail' });
+  for (const y of [top + head + span * 0.36, top + head + span * 0.72]) pen.line(lx < x0 ? lx - 4 : x1, y, lx < x0 ? x0 : lx + 12, y, { weight: 'bold', tone: 'metal' });
+  pen.line(W / 2, top, W / 2, top - 14, { weight: 'bold' });
+  pen.flange(W / 2, top - 10, true, 5);
+  // Pressure gauge on the top head and a thermowell at the bottom.
+  pen.circle(x0 + 10, top + 2, 5, { tone: 'light', opacity: 0.85 });
+  pen.line(x0 + 10, top + 2, x0 + 13, top - 1, { weight: 'thin' });
+  pen.line(x1, bottom - 10, x1 - 12, bottom - 10, { weight: 'bold' });
+  const anchors: Anchors = {
+    'liquid-in': [{ x: x0, y: top + head + 18 + span * 0.5, side: 'left' }, { x: x1, y: top + head + 14, side: 'right' }, { x: x0, y: top + head + 18 + span * 0.25, side: 'left' }],
+    'liquid-out': [{ x: x1, y: top + head + 4, side: 'right' }, { x: W / 2, y: bottom + head, side: 'bottom' }, { x: x1, y: top + head + 18 + span * 0.6, side: 'right' }],
+    'gas-out': [{ x: W / 2, y: top - 14, side: 'top' }],
+    'gas-in': [{ x: x1, y: sump - 6, side: 'right' }],
+    'utility-in': [{ x: x0, y: bottom - 6, side: 'left' }],
+    'utility-out': [{ x: x0, y: top + head + 6, side: 'left' }]
+  };
+  return { W, H, anchors, wall: { left: x0, right: x1, top: top + head, bottom } };
+};
+
 const machine: Kit = (pen, s, rand) => {
   const W = 220;
   const H = 150;
@@ -820,6 +895,7 @@ const KITS: Record<DrawingKit, Kit> = {
   pump,
   'inline-mixer': inlineMixer,
   'heat-exchanger': heatExchanger,
+  column,
   machine
 };
 
@@ -862,6 +938,7 @@ export function kitSettingsFor(contract: Partial<UnitOpContract> | undefined, te
     columns: param(c, /col/i, 4),
     layers: param(c, /layer/i, 5),
     elements: param(c, /element|plate/i, 8),
+    trays: Number(/(\d+)\s*(?:sieve |valve |bubble[- ]cap )?(?:trays|stages)\b/.exec(t)?.[1] ?? param(c, /tray|stage/i, 8)),
     item,
     outItem: outItem === item && /pack|palleti/.test(t) ? 'case' : outItem,
     agitated: /agitat|stirr|impeller|mix/.test(t) && !/static|inline|in-line/.test(t),

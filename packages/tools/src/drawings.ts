@@ -42,6 +42,7 @@ const KIND_KIT: Partial<Record<ProcessNode['kind'], DrawingKit>> = {
   MIXER: 'tank',
   PUMP: 'pump',
   HEAT_EXCHANGER: 'heat-exchanger',
+  DISTILLATION_COLUMN: 'column',
   SEPARATOR: 'tank',
   SCRUBBER: 'carbonator',
   SPRAY_CHAMBER: 'tank'
